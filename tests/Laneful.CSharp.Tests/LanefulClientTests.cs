@@ -22,7 +22,7 @@ public class LanefulClientTests
         Assert.Contains("\"sandbox_mode\":true", handler.LastBody);
         Assert.Contains("\"return_message_ids\":true", handler.LastBody);
         Assert.Equal("accepted", response["status"].ToString());
-        Assert.Equal("laneful-csharp/1.4.0", handler.LastRequest.Headers.UserAgent.ToString());
+        Assert.Equal("laneful-csharp/2.0.0", handler.LastRequest.Headers.UserAgent.ToString());
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class LanefulClientTests
     [Fact]
     public async Task ListUnsubscribeGroups_BuildsQuery()
     {
-        var (client, handler) = TestClient.Create("""
+        var (client, handler) = TestClient.CreateOrg("""
             {"unsubscribe_groups":[{"unsubscribe_group_id":9,"name":"Newsletters","created_at":1710000000}],"next_cursor":"abc"}
             """);
 
@@ -82,7 +82,7 @@ public class LanefulClientTests
                 HttpStatusCode.OK,
                 "{\"unsubscribe_group\":{\"unsubscribe_group_id\":9,\"name\":\"" + name + "\",\"created_at\":1710000000}}");
         });
-        var client = new Laneful.LanefulClient("https://api.example.com", "test-token", new HttpClient(handler));
+        var client = new Laneful.LanefulOrgClient("test-token", new HttpClient(handler), baseUrl: "https://api.example.com");
 
         var created = await client.CreateUnsubscribeGroupAsync(42, "Newsletters");
         Assert.Equal(9, created.UnsubscribeGroupId);
@@ -114,7 +114,7 @@ public class LanefulClientTests
 
             return ScriptedHandler.Json(HttpStatusCode.OK, domainJson);
         });
-        var client = new Laneful.LanefulClient("https://api.example.com", "test-token", new HttpClient(handler));
+        var client = new Laneful.LanefulOrgClient("test-token", new HttpClient(handler), baseUrl: "https://api.example.com");
 
         var list = await client.ListDomainsAsync(42, new ListDomainsParams { FilterDomain = "example.com" });
         Assert.Equal("example.com", list.Domains[0].DomainName);
@@ -167,7 +167,7 @@ public class LanefulClientTests
                 {"snds_reports":[{"ip":"203.0.113.5","date":"2026-09-01","rcpt_commands":1,"data_commands":1,"message_recipients":1,"filter_result":"GREEN","complaint_rate":0,"trap_hits":0}]}
                 """);
         });
-        var client = new Laneful.LanefulClient("https://api.example.com", "test-token", new HttpClient(handler));
+        var client = new Laneful.LanefulOrgClient("test-token", new HttpClient(handler), baseUrl: "https://api.example.com");
 
         var radar = await client.ListDomainSpamRatioRadarAsync(new ListDomainSpamRatioRadarParams
         {

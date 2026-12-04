@@ -10,7 +10,7 @@ public class OrgApiTests
 {
     public static IEnumerable<object?[]> Requests()
     {
-        object?[] Case(string name, Func<LanefulClient, Task> call, string method, string pathAndQuery, string? body) =>
+        object?[] Case(string name, Func<LanefulOrgClient, Task> call, string method, string pathAndQuery, string? body) =>
             new object?[] { name, call, method, pathAndQuery, body };
 
         yield return Case("ListWorkspaces", c => c.ListWorkspacesAsync(new ListWorkspacesParams { Limit = 10, FilterName = "prod" }), "GET", "/v1/workspaces?limit=10&filter%5Bname%5D=prod", null);
@@ -53,7 +53,7 @@ public class OrgApiTests
 
     [Theory]
     [MemberData(nameof(Requests))]
-    public async Task SendsTheRightRequest(string name, Func<LanefulClient, Task> call, string method, string pathAndQuery, string? body)
+    public async Task SendsTheRightRequest(string name, Func<LanefulOrgClient, Task> call, string method, string pathAndQuery, string? body)
     {
         var json = name switch
         {
@@ -62,7 +62,7 @@ public class OrgApiTests
             "CreateApiKey" or "GetApiKey" or "UpdateApiKey" => """{"api_key":{}}""",
             _ => "{}"
         };
-        var (client, handler) = TestClient.Create(json);
+        var (client, handler) = TestClient.CreateOrg(json);
         await call(client);
 
         Assert.Equal(method, handler.LastRequest!.Method.Method);
@@ -76,31 +76,31 @@ public class OrgApiTests
     [Fact]
     public async Task DecodesNewResponses()
     {
-        var (client, _) = TestClient.Create("""{"domain":"example.com","dns_records":[{"purpose":"dmarc","type":"TXT","name":"_dmarc.example.com.","value":"v=DMARC1;p=none;","required":true,"verified":true,"status":"verified","reports_to_laneful":false}]}""");
+        var (client, _) = TestClient.CreateOrg("""{"domain":"example.com","dns_records":[{"purpose":"dmarc","type":"TXT","name":"_dmarc.example.com.","value":"v=DMARC1;p=none;","required":true,"verified":true,"status":"verified","reports_to_laneful":false}]}""");
         var record = (await client.VerifyDomainAsync(1, "example.com")).DnsRecords[0];
         Assert.Equal("verified", record.Status);
         Assert.False(record.ReportsToLaneful);
 
-        (client, _) = TestClient.Create("""{"webhook":{"webhook_id":9,"webhook_url":"https://x"},"signing_secret":"s3cr3t"}""");
+        (client, _) = TestClient.CreateOrg("""{"webhook":{"webhook_id":9,"webhook_url":"https://x"},"signing_secret":"s3cr3t"}""");
         var created = await client.CreateWebhookAsync(1, new WebhookConfigRequest { WebhookUrl = "https://x", EventTypes = new() });
         Assert.Equal("s3cr3t", created.SigningSecret);
         Assert.Equal(9, created.Webhook.WebhookId);
 
-        (client, _) = TestClient.Create("""{"start_date":"2026-11-01","end_date":"2026-11-01","granularity":"day","total":{"sent":5,"delivered":4},"stats":[{"start_date":"2026-11-01","end_date":"2026-11-01","opens":2}]}""");
+        (client, _) = TestClient.CreateOrg("""{"start_date":"2026-11-01","end_date":"2026-11-01","granularity":"day","total":{"sent":5,"delivered":4},"stats":[{"start_date":"2026-11-01","end_date":"2026-11-01","opens":2}]}""");
         var stats = await client.GetEmailStatsAsync();
         Assert.Equal(4, stats.Total.Delivered);
         Assert.Equal(2, stats.Stats[0].Opens);
 
-        (client, _) = TestClient.Create("""{"enabled":true,"complete":false,"tracks":{"t1":{"total":120,"isp":{"Gmail":80}}}}""");
+        (client, _) = TestClient.CreateOrg("""{"enabled":true,"complete":false,"tracks":{"t1":{"total":120,"isp":{"Gmail":80}}}}""");
         var depth = await client.GetQueueDepthAsync();
         Assert.Equal(80, depth.Tracks["t1"].Isp["Gmail"]);
 
-        (client, _) = TestClient.Create("""{"domains":[{"domain":"example.com","workspace_id":null,"health":"critical"}],"next_cursor":"n"}""");
+        (client, _) = TestClient.CreateOrg("""{"domains":[{"domain":"example.com","workspace_id":null,"health":"critical"}],"next_cursor":"n"}""");
         var fleet = await client.ListDomainFleetRadarAsync();
         Assert.Null(fleet.Domains[0].WorkspaceId);
         Assert.Equal("n", fleet.NextCursor);
 
-        (client, _) = TestClient.Create("""{"signing_secret":"abc"}""");
+        (client, _) = TestClient.CreateOrg("""{"signing_secret":"abc"}""");
         Assert.Equal("abc", await client.GetWebhookSecretAsync(1, 9));
     }
 
@@ -108,7 +108,7 @@ public class OrgApiTests
     public async Task VerifyDomain_ExposesStatusCode()
     {
         var handler = new ScriptedHandler("""{"error":"not issued yet"}""", HttpStatusCode.ServiceUnavailable);
-        var client = new LanefulClient("https://api.example.com", "token", new HttpClient(handler));
+        var client = new LanefulOrgClient("token", new HttpClient(handler), baseUrl: "https://api.example.com");
         var ex = await Assert.ThrowsAsync<ApiException>(() => client.VerifyDomainAsync(1, "example.com"));
         Assert.Equal(503, ex.StatusCode);
     }
@@ -119,5 +119,22 @@ public class OrgApiTests
         var (client, handler) = TestClient.Create("""{"status":"accepted"}""");
         await client.SendEmailAsync(TestClient.SampleEmail(), new MailSettings { SkipSuppressions = true });
         Assert.Contains("\"skip_suppressions\":true", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task OrgClient_DefaultsToOrganizationHost()
+    {
+        var handler = new ScriptedHandler("""{"workspaces":[]}""");
+        var client = new LanefulOrgClient("token", new HttpClient(handler));
+        await client.ListWorkspacesAsync();
+        Assert.Equal("https://api.laneful.net/v1/workspaces", handler.LastRequest!.RequestUri!.ToString());
+        Assert.Equal("https://api.laneful.net", LanefulOrgClient.DefaultBaseUrl);
+    }
+
+    [Fact]
+    public void Clients_KeepTheirOwnMethods()
+    {
+        Assert.Null(typeof(LanefulClient).GetMethod("ListDomainsAsync"));
+        Assert.Null(typeof(LanefulOrgClient).GetMethod("SendEmailAsync"));
     }
 }
