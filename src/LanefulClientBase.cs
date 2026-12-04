@@ -117,14 +117,6 @@ public abstract class LanefulClientBase
     {
         var statusCode = (int)response.StatusCode;
 
-        if (statusCode == 404)
-        {
-            throw new HttpException(
-                $"API endpoint not found (404). Check your base URL. Requested: {url}",
-                statusCode
-            );
-        }
-
         Dictionary<string, object>? data = null;
         try
         {
@@ -135,6 +127,14 @@ public abstract class LanefulClientBase
         }
         catch (JsonException ex)
         {
+            if (statusCode == 404)
+            {
+                throw new HttpException(
+                    $"API endpoint not found (404). Check your base URL. Requested: {url}",
+                    statusCode
+                );
+            }
+
             var truncatedBody = responseBody.Length > 500 ? responseBody[..500] + "..." : responseBody;
             throw new HttpException(
                 $"Failed to decode JSON response: {ex.Message}. Response body: {truncatedBody}. URL: {url}",
@@ -146,7 +146,16 @@ public abstract class LanefulClientBase
         if (statusCode >= 200 && statusCode < 300)
             return responseBody;
 
-        var errorMessage = data?.GetValueOrDefault("error")?.ToString() ?? "Unknown API error";
+        var apiMessage = ApiErrorMessage(data);
+        if (statusCode == 404 && apiMessage == null)
+        {
+            throw new HttpException(
+                $"API endpoint not found (404). Check your base URL. Requested: {url}",
+                statusCode
+            );
+        }
+
+        var errorMessage = apiMessage ?? "Unknown API error";
         var details = data?.GetValueOrDefault("details")?.ToString();
         var fullError = string.IsNullOrEmpty(details) ? errorMessage : $"{errorMessage} - {details}";
 
@@ -155,6 +164,32 @@ public abstract class LanefulClientBase
             statusCode,
             fullError
         );
+    }
+
+    /// <summary>
+    /// Reads the message of an error body. Most errors are {"error": "..."}; request-validation
+    /// errors and unknown routes on the organization API are {"message": "..."}; a failed lane
+    /// creation has both, an error code and a message.
+    /// </summary>
+    internal static string? ApiErrorMessage(Dictionary<string, object>? data)
+    {
+        static string? Text(Dictionary<string, object> d, string key)
+        {
+            if (!d.TryGetValue(key, out var value) || value is null)
+                return null;
+            var text = value is JsonElement { ValueKind: JsonValueKind.String } element
+                ? element.GetString()
+                : value is string str ? str : null;
+            return string.IsNullOrEmpty(text) ? null : text;
+        }
+
+        if (data == null)
+            return null;
+        var error = Text(data, "error");
+        var message = Text(data, "message");
+        if (error != null && message != null && error != message)
+            return $"{error}: {message}";
+        return error ?? message;
     }
 
     /// <summary>

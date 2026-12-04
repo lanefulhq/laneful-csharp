@@ -113,6 +113,28 @@ public class OrgApiTests
         Assert.Equal(503, ex.StatusCode);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"message":"request body has an error"}""", "request body has an error")]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":"relay_auth_failed","message":"SMTP authentication failed"}""", "relay_auth_failed: SMTP authentication failed")]
+    [InlineData(HttpStatusCode.NotFound, """{"code":404,"error":"Workspace not found"}""", "Workspace not found")]
+    public async Task ApiError_ReadsErrorAndMessage(HttpStatusCode status, string body, string expected)
+    {
+        var handler = new ScriptedHandler(body, status);
+        var client = new LanefulOrgClient("token", new HttpClient(handler), baseUrl: "https://api.example.com");
+        var ex = await Assert.ThrowsAsync<ApiException>(() => client.DeleteWorkspaceAsync(9));
+        Assert.Equal((int)status, ex.StatusCode);
+        Assert.Equal(expected, ex.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task NotFoundWithoutBody_PointsAtBaseUrl()
+    {
+        var handler = new ScriptedHandler("Not Found", HttpStatusCode.NotFound);
+        var client = new LanefulOrgClient("token", new HttpClient(handler), baseUrl: "https://api.example.com");
+        var ex = await Assert.ThrowsAsync<HttpException>(() => client.DeleteWorkspaceAsync(9));
+        Assert.Contains("Check your base URL", ex.Message);
+    }
+
     [Fact]
     public async Task SendEmail_IncludesSkipSuppressions()
     {
