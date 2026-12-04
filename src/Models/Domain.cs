@@ -39,4 +39,10 @@ public sealed class Domain
 
     [JsonPropertyName("email_track_id")]
     public string EmailTrackId { get; init; } = string.Empty;
+
+    /// <summary>
+    /// The DNS records to publish for this domain, with whether each passed the last verification.
+    /// </summary>
+    [JsonPropertyName("dns_records")]
+    public List<DnsRecord> DnsRecords { get; init; } = new();
 }

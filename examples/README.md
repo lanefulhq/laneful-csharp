@@ -95,13 +95,14 @@ All examples use environment variables for configuration:
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `LANEFUL_BASE_URL` | ✅ | Your Laneful API endpoint |
-| `LANEFUL_AUTH_TOKEN` | ✅ | Your API authentication token |
+| `LANEFUL_AUTH_TOKEN` | ✅ | `send_only` or `full_access` API key for sending |
 | `LANEFUL_FROM_EMAIL` | ✅ | Sender email address |
 | `LANEFUL_TO_EMAILS` | ✅ | Comma-separated recipient emails |
 | `LANEFUL_TEMPLATE_ID` | ✅ | Template ID for template examples |
 | `LANEFUL_WEBHOOK_SECRET` | ✅ | Webhook signature verification secret |
 | `LANEFUL_WEBHOOK_URL` | ✅ | Your webhook endpoint URL |
 | `LANEFUL_ORG_BASE_URL` | ⚪ | Organization API host (`https://api.laneful.net`) for domain, group, and analytics examples |
+| `LANEFUL_ORG_AUTH_TOKEN` | ⚪ | `api_only` or `full_access` API key for the domain, group, and analytics examples |
 | `LANEFUL_WORKSPACE_ID` | ⚪ | Workspace ID for domain and unsubscribe-group examples |
 
 ## Docker Usage
