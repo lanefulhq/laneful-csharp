@@ -16,7 +16,7 @@ namespace Laneful;
 public class LanefulClient
 {
     private const string ApiVersion = "v1";
-    private const string UserAgent = "laneful-csharp/1.3.1";
+    private const string UserAgent = "laneful-csharp/1.4.0";
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
 
     private readonly string _baseUrl;
@@ -189,7 +189,11 @@ public class LanefulClient
     }
 
     /// <summary>
-    /// Trigger DNS verification for a domain.
+    /// Trigger DNS verification for a domain. Each of the returned domain's DnsRecords carries a
+    /// Status. Once the domain is verified and its tracking CNAME points to Laneful, this also issues
+    /// the tracking hostname's HTTPS certificate; if that fails the domain stays verified and an
+    /// ApiException is thrown with StatusCode 400 (e.g. a CAA record blocks letsencrypt.org), 429
+    /// (rate limited) or 503 (not issued yet). Verify again to retry.
     /// Uses the organization API host (https://api.laneful.net).
     /// </summary>
     public Task<Domain> VerifyDomainAsync(long workspaceId, string domain)
@@ -246,6 +250,337 @@ public class LanefulClient
             HttpMethod.Get,
             "/analytics/microsoft-snds/reports",
             query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// List the organization's workspaces.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListWorkspacesResponse> ListWorkspacesAsync(ListWorkspacesParams? parameters = null)
+    {
+        return RequestAsync<ListWorkspacesResponse>(HttpMethod.Get, "/workspaces", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Create a workspace.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<Workspace> CreateWorkspaceAsync(string name)
+    {
+        return RequestAsync<Workspace>(HttpMethod.Post, "/workspaces", new { name });
+    }
+
+    /// <summary>
+    /// Rename a workspace.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> UpdateWorkspaceAsync(long workspaceId, string name)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Put, "/workspaces", new { workspace_id = workspaceId, name });
+    }
+
+    /// <summary>
+    /// Delete a workspace. Its API keys, domains and webhooks are deleted immediately; its remaining
+    /// data (bounces, unsubscribes, groups, templates, logs, settings) 30 days later.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteWorkspaceAsync(long workspaceId)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/workspaces/{workspaceId}");
+    }
+
+    /// <summary>
+    /// List the organization's lanes.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListLanesResponse> ListLanesAsync(ListLanesParams? parameters = null)
+    {
+        return RequestAsync<ListLanesResponse>(HttpMethod.Get, "/lanes", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Create an IP lane (<see cref="CreateLaneRequest.ForIpLane"/>) or a relay lane
+    /// (<see cref="CreateLaneRequest.ForRelayLane"/>).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<CreateLaneResponse> CreateLaneAsync(CreateLaneRequest request)
+    {
+        return RequestAsync<CreateLaneResponse>(HttpMethod.Post, "/lanes", request);
+    }
+
+    /// <summary>
+    /// Get a lane.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<Lane> GetLaneAsync(string laneId)
+    {
+        return RequestAsync<Lane>(HttpMethod.Get, $"/lanes/{Uri.EscapeDataString(laneId)}");
+    }
+
+    /// <summary>
+    /// Delete a lane. Fails with 400 while the lane is in use.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteLaneAsync(string laneId)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/lanes/{Uri.EscapeDataString(laneId)}");
+    }
+
+    /// <summary>
+    /// List the organization's tracks (Limit: default 50, max 100).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListTracksResponse> ListTracksAsync(PageParams? parameters = null)
+    {
+        return RequestAsync<ListTracksResponse>(HttpMethod.Get, "/tracks", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Create a track, optionally with lanes.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<Track> CreateTrackAsync(CreateTrackRequest request)
+    {
+        var response = await RequestAsync<TrackResponse>(HttpMethod.Post, "/tracks", request);
+        return response.Track;
+    }
+
+    /// <summary>
+    /// Get a track.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<Track> GetTrackAsync(string trackId)
+    {
+        var response = await RequestAsync<TrackResponse>(HttpMethod.Get, $"/tracks/{Uri.EscapeDataString(trackId)}");
+        return response.Track;
+    }
+
+    /// <summary>
+    /// Rename a track, add or remove lanes, or replace its tags.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<Track> UpdateTrackAsync(string trackId, UpdateTrackRequest request)
+    {
+        var response = await RequestAsync<TrackResponse>(HttpMethod.Patch, $"/tracks/{Uri.EscapeDataString(trackId)}", request);
+        return response.Track;
+    }
+
+    /// <summary>
+    /// Delete a track. Fails with 400 while the track is in use.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteTrackAsync(string trackId)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/tracks/{Uri.EscapeDataString(trackId)}");
+    }
+
+    /// <summary>
+    /// List a track's lanes.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListLanesResponse> ListTrackLanesAsync(string trackId, PageParams? parameters = null)
+    {
+        return RequestAsync<ListLanesResponse>(HttpMethod.Get, $"/tracks/{Uri.EscapeDataString(trackId)}/lanes", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// How many emails the organization sent, per UTC day or month. An email counts as sent when
+    /// Laneful accepts the send request.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<EmailUsage> GetEmailUsageAsync(TimeSeriesParams? parameters = null)
+    {
+        return RequestAsync<EmailUsage>(HttpMethod.Get, "/usage/emails", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Deliveries, bounces, drops, spam complaints, unsubscribes, opens and clicks of the
+    /// organization's email, per UTC day or month.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<EmailStats> GetEmailStatsAsync(TimeSeriesParams? parameters = null)
+    {
+        return RequestAsync<EmailStats>(HttpMethod.Get, "/stats/emails", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// List a workspace's webhooks.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<List<WebhookConfig>> ListWebhooksAsync(long workspaceId)
+    {
+        var response = await RequestAsync<ListWebhooksResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/webhooks");
+        return response.Webhooks;
+    }
+
+    /// <summary>
+    /// Create a webhook (at most 5 per workspace) and return it with its signing secret.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<CreateWebhookResponse> CreateWebhookAsync(long workspaceId, WebhookConfigRequest request)
+    {
+        return RequestAsync<CreateWebhookResponse>(HttpMethod.Post, $"/workspaces/{workspaceId}/webhooks", request);
+    }
+
+    /// <summary>
+    /// Get a webhook.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<WebhookConfig> GetWebhookAsync(long workspaceId, long webhookId)
+    {
+        var response = await RequestAsync<WebhookConfigResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/webhooks/{webhookId}");
+        return response.Webhook;
+    }
+
+    /// <summary>
+    /// Replace a webhook's configuration; null BatchMode and TransformationType reset to false and
+    /// "laneful".
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<WebhookConfig> UpdateWebhookAsync(long workspaceId, long webhookId, WebhookConfigRequest request)
+    {
+        var response = await RequestAsync<WebhookConfigResponse>(HttpMethod.Patch, $"/workspaces/{workspaceId}/webhooks/{webhookId}", request);
+        return response.Webhook;
+    }
+
+    /// <summary>
+    /// Delete a webhook.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteWebhookAsync(long workspaceId, long webhookId)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/workspaces/{workspaceId}/webhooks/{webhookId}");
+    }
+
+    /// <summary>
+    /// Read a webhook's signing secret. Read Only organization keys can't call this.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<string> GetWebhookSecretAsync(long workspaceId, long webhookId)
+    {
+        var response = await RequestAsync<WebhookSecretResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/webhooks/{webhookId}/secret");
+        return response.SigningSecret;
+    }
+
+    /// <summary>
+    /// List a workspace's bounces.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListBouncesResponse> ListBouncesAsync(long workspaceId, ListBouncesParams? parameters = null)
+    {
+        return RequestAsync<ListBouncesResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/bounces", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Remove addresses from a workspace's bounce list, so email is sent to them again.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteBouncesAsync(long workspaceId, IEnumerable<string> emails)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/workspaces/{workspaceId}/bounces", new { emails = emails.ToList() });
+    }
+
+    /// <summary>
+    /// List a workspace's unsubscribes.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListUnsubscribesResponse> ListUnsubscribesAsync(long workspaceId, ListUnsubscribesParams? parameters = null)
+    {
+        return RequestAsync<ListUnsubscribesResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/unsubscribes", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Remove addresses from a workspace's unsubscribe list.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteUnsubscribesAsync(long workspaceId, IEnumerable<string> emails)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/workspaces/{workspaceId}/unsubscribes", new { emails = emails.ToList() });
+    }
+
+    /// <summary>
+    /// List a workspace's API keys (without their secrets).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<List<ApiKey>> ListApiKeysAsync(long workspaceId)
+    {
+        var response = await RequestAsync<ListApiKeysResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/api_keys");
+        return response.ApiKeys;
+    }
+
+    /// <summary>
+    /// Create an API key. The returned Key is the only time the secret is returned.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<ApiKey> CreateApiKeyAsync(long workspaceId, ApiKeyRequest request)
+    {
+        var response = await RequestAsync<ApiKeyResponse>(HttpMethod.Post, $"/workspaces/{workspaceId}/api_keys", request);
+        return response.ApiKey;
+    }
+
+    /// <summary>
+    /// Get an API key (without its secret).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<ApiKey> GetApiKeyAsync(long workspaceId, string apiKeyId)
+    {
+        var response = await RequestAsync<ApiKeyResponse>(HttpMethod.Get, $"/workspaces/{workspaceId}/api_keys/{Uri.EscapeDataString(apiKeyId)}");
+        return response.ApiKey;
+    }
+
+    /// <summary>
+    /// Change an API key's name, track or allowed IPs.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public async Task<ApiKey> UpdateApiKeyAsync(long workspaceId, string apiKeyId, ApiKeyRequest request)
+    {
+        var response = await RequestAsync<ApiKeyResponse>(HttpMethod.Patch, $"/workspaces/{workspaceId}/api_keys/{Uri.EscapeDataString(apiKeyId)}", request);
+        return response.ApiKey;
+    }
+
+    /// <summary>
+    /// Delete an API key.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<SuccessResponse> DeleteApiKeyAsync(long workspaceId, string apiKeyId)
+    {
+        return RequestAsync<SuccessResponse>(HttpMethod.Delete, $"/workspaces/{workspaceId}/api_keys/{Uri.EscapeDataString(apiKeyId)}");
+    }
+
+    /// <summary>
+    /// Deliverability health of every sending domain, with the evidence behind each assessment.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListDomainFleetRadarResponse> ListDomainFleetRadarAsync(ListDomainFleetRadarParams? parameters = null)
+    {
+        return RequestAsync<ListDomainFleetRadarResponse>(HttpMethod.Get, "/analytics/radar/domain-fleet", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Mail queued for delivery per track and mailbox provider (enterprise only).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<QueueDepth> GetQueueDepthAsync(string? trackId = null)
+    {
+        return RequestAsync<QueueDepth>(HttpMethod.Get, "/analytics/queue-depth", query: new QueryBuilder().Add("track_id", trackId).Build());
+    }
+
+    /// <summary>
+    /// Daily Google Postmaster Tools stats (spam, rejection, authentication and TLS rates).
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListGooglePostmasterDomainStatsResponse> ListGooglePostmasterDomainStatsAsync(GooglePostmasterParams? parameters = null)
+    {
+        return RequestAsync<ListGooglePostmasterDomainStatsResponse>(HttpMethod.Get, "/analytics/google-postmaster/domain-stats", query: parameters?.ToQuery());
+    }
+
+    /// <summary>
+    /// Google Postmaster Tools verdicts on the Gmail bulk-sender requirements.
+    /// Uses the organization API host (https://api.laneful.net).
+    /// </summary>
+    public Task<ListGooglePostmasterComplianceReportsResponse> ListGooglePostmasterComplianceReportsAsync(GooglePostmasterParams? parameters = null)
+    {
+        return RequestAsync<ListGooglePostmasterComplianceReportsResponse>(HttpMethod.Get, "/analytics/google-postmaster/compliance-reports", query: parameters?.ToQuery());
     }
 
     private async Task<T> RequestAsync<T>(

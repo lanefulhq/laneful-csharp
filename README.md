@@ -205,6 +205,9 @@ var response = await client.SendEmailAsync(
 // response["message_ids"] is present when returnMessageIds is true
 ```
 
+Set `SkipSuppressions` to send even to addresses on the workspace's bounce and unsubscribe suppression lists, for senders that keep their own suppression list. Sandbox mode skips validation of the emails and the API key, and returning message IDs needs exactly one recipient per email. A send that fails with HTTP 408 may already have been partly accepted: retry it with the same idempotency key.
+
+
 ### Duplicate send protection
 
 Set an idempotency key (1 to 36 bytes) and reuse it when you retry a send, for example after a timeout. The client does not retry on its own.
@@ -467,6 +470,42 @@ var snds = await client.ListSndsReportsAsync(new ListSndsReportsParams { Ip = "2
 - `bool VerifySignature(string secret, string payload, string signature)` - Verifies webhook signature
 - `string GenerateSignature(string secret, string payload)` - Generates webhook signature
 - `WebhookData ParseWebhookPayload(string payload)` - Parses a single event or a batch; each event has every field Laneful sent
+
+### Workspaces, lanes, tracks, webhooks, suppressions and API keys
+
+The client covers the whole Organization API. Lanes are sending paths (a dedicated IP or your own SMTP relay), tracks group lanes, and an API key sends through a track. Webhooks are limited to 5 per workspace; creating one returns its signing secret, and updating one replaces it whole, so a batch mode or transformation type you leave out resets to `false` and `laneful`. A new API key's secret is only returned when it is created. For a relay lane, TLS on means TLS from the start of the connection (implicit TLS, usually port 465); leave it off for STARTTLS (usually port 587).
+
+```csharp
+var ws = await client.CreateWorkspaceAsync("Marketing");
+
+var lane = await client.CreateLaneAsync(new CreateLaneRequest
+{
+    Title = "Relay",
+    RelayLane = new CreateRelayLane { Hostname = "smtp.example.com", Username = "user", Password = "secret", Port = 465, UseTls = true },
+});
+var track = await client.CreateTrackAsync(new CreateTrackRequest { Title = "Transactional", LaneIds = new() { lane.LaneId } });
+
+var hook = await client.CreateWebhookAsync(ws.WorkspaceId, new WebhookConfigRequest
+{
+    WebhookUrl = "https://example.com/hooks/laneful",
+    EventTypes = new() { "bounce", "drop" },
+});
+Console.WriteLine(hook.SigningSecret); // verify payloads with it
+
+var key = await client.CreateApiKeyAsync(ws.WorkspaceId, new ApiKeyRequest { Name = "Backend", TrackId = track.TrackId });
+Console.WriteLine(key.Key); // only returned now
+
+await client.DeleteBouncesAsync(ws.WorkspaceId, new[] { "user@example.com" });
+await client.DeleteUnsubscribesAsync(ws.WorkspaceId, new[] { "user@example.com" });
+
+var stats = await client.GetEmailStatsAsync(new TimeSeriesParams { Granularity = "day" });
+var fleet = await client.ListDomainFleetRadarAsync();
+var depth = await client.GetQueueDepthAsync();
+var reports = await client.ListGooglePostmasterComplianceReportsAsync(new GooglePostmasterParams { LatestOnly = true });
+```
+
+Email stats count events on the UTC day they happened, so a day can show more deliveries than sends. The domain fleet radar ranks every sending domain by deliverability health (worst first), and queue depth (enterprise only) shows mail waiting for delivery per track and mailbox provider. `VerifyDomainAsync` now returns each required DNS record with its status (`verified`, `missing`, `invalid` or `multiple_records`); it fails with 429 when checks are rate limited and 503 when DNS lookups are unavailable, so retry those later.
+
 
 ## Exception Types
 
