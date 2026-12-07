@@ -20,9 +20,6 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     environment: nuget
-    permissions:
-      contents: read
-      id-token: write # NuGet trusted publishing
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
@@ -48,12 +45,13 @@ jobs:
       - name: Pack
         run: dotnet pack Laneful.CSharp.csproj --configuration Release --output out
 
-      - name: Log in to NuGet
-        id: nuget
-        uses: NuGet/login@v1
-        with:
-          user: ${{ secrets.NUGET_USER }}
-
       # Pushing the .nupkg also pushes its .snupkg symbols package
       - name: Publish
-        run: dotnet nuget push "out/*.nupkg" --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::The NUGET_API_KEY secret is not set"
+            exit 1
+          fi
+          dotnet nuget push "out/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
