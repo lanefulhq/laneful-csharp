@@ -14,27 +14,25 @@ public class UnsubscribeGroupsExample
         Console.WriteLine("🚫 Unsubscribe Groups Example");
         Console.WriteLine("=============================\n");
 
-        var baseUrl = Environment.GetEnvironmentVariable("LANEFUL_ORG_BASE_URL")
-            ?? Environment.GetEnvironmentVariable("LANEFUL_BASE_URL")
-            ?? "https://api.laneful.net";
-        var authToken = Environment.GetEnvironmentVariable("LANEFUL_AUTH_TOKEN")
-            ?? throw new InvalidOperationException("LANEFUL_AUTH_TOKEN environment variable is required");
+        var baseUrl = Environment.GetEnvironmentVariable("LANEFUL_ORG_BASE_URL") ?? LanefulOrgClient.DefaultBaseUrl;
+        var authToken = Environment.GetEnvironmentVariable("LANEFUL_ORG_AUTH_TOKEN")
+            ?? throw new InvalidOperationException("LANEFUL_ORG_AUTH_TOKEN environment variable is required");
         var workspaceId = long.Parse(Environment.GetEnvironmentVariable("LANEFUL_WORKSPACE_ID") ?? "1");
 
         try
         {
-            var client = new LanefulClient(baseUrl, authToken);
+            var org = new LanefulOrgClient(authToken, baseUrl: baseUrl);
 
-            var created = await client.CreateUnsubscribeGroupAsync(workspaceId, "Newsletters");
+            var created = await org.CreateUnsubscribeGroupAsync(workspaceId, "Newsletters");
             Console.WriteLine($"Created group {created.UnsubscribeGroupId}: {created.Name}");
 
-            var updated = await client.UpdateUnsubscribeGroupAsync(
+            var updated = await org.UpdateUnsubscribeGroupAsync(
                 workspaceId,
                 created.UnsubscribeGroupId,
                 "Weekly Newsletters");
             Console.WriteLine($"Updated name: {updated.Name}");
 
-            var list = await client.ListUnsubscribeGroupsAsync(
+            var list = await org.ListUnsubscribeGroupsAsync(
                 workspaceId,
                 new ListUnsubscribeGroupsParams { Limit = 50 });
             foreach (var group in list.UnsubscribeGroups)

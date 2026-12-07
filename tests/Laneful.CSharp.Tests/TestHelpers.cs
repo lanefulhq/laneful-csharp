@@ -48,6 +48,13 @@ internal static class TestClient
         return (new LanefulClient("https://api.example.com", "test-token", http), handler);
     }
 
+    public static (LanefulOrgClient Client, ScriptedHandler Handler) CreateOrg(string responseJson)
+    {
+        var handler = new ScriptedHandler(responseJson);
+        var http = new HttpClient(handler);
+        return (new LanefulOrgClient("test-token", http, baseUrl: "https://api.example.com"), handler);
+    }
+
     public static Email SampleEmail()
     {
         return new Email.Builder()
